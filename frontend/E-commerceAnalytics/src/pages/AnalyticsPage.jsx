@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { api } from "../api";
 
@@ -121,6 +120,19 @@ function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
+  // Starting time of the current dashboard analytics session
+const [sessionStart, setSessionStart] = useState(() => {
+  const savedSession = sessionStorage.getItem("analyticsSessionStart");
+
+  if (savedSession) {
+    return Number(savedSession);
+  }
+
+  const newSession = Date.now();
+  sessionStorage.setItem("analyticsSessionStart", String(newSession));
+
+  return newSession;
+});
 
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -132,36 +144,37 @@ function AnalyticsPage() {
     try {
       if (showLoader) setLoading(true);
 
-      const dateParams = {
-        start_date: appliedStartDate || undefined,
-        end_date: appliedEndDate || undefined
-      };
+     const dateParams = {
+  start_date: appliedStartDate || undefined,
+  end_date: appliedEndDate || undefined,
+  session_start: sessionStart
+};
 
+      const [
+        summaryRes,
+        eventsRes,
+        revenueRes,
+        timelineRes,
+        conversionRes,
+        productsRes
+      ] = await Promise.all([
+        api.get("/metrics/summary", { params: dateParams }),
+        api.get("/metrics/events-by-type", { params: dateParams }),
+        api.get("/metrics/revenue/last-hour", {
+  params: { session_start: sessionStart }
+}),
+        api.get("/metrics/revenue/timeline", { params: dateParams }),
+        api.get("/metrics/conversion-rate", { params: dateParams }),
+        api.get("/metrics/top-products", { params: dateParams })
+      ]);
 
-const [
-  summaryRes,
-  eventsRes,
-  revenueRes,
-  timelineRes,
-  conversionRes,
-  productsRes
-] = await Promise.all([
-  api.get("/metrics/summary", { params: dateParams }),
-  api.get("/metrics/events-by-type", { params: dateParams }),
-  api.get("/metrics/revenue/last-hour"),
-  api.get("/metrics/revenue/timeline", { params: dateParams }),
-  api.get("/metrics/conversion-rate", { params: dateParams }),
-  api.get("/metrics/top-products", { params: dateParams })
-]);
-
-setSummary(summaryRes.data);
-setEventsByType(eventsRes.data);
-setRevenueLastHour(revenueRes.data.revenueLastHour);
-setRevenueTimeline(timelineRes.data);
-setConversionRate(conversionRes.data.conversionRate);
-setTopProducts(productsRes.data);
-setLastUpdated(new Date());
-
+      setSummary(summaryRes.data);
+      setEventsByType(eventsRes.data);
+      setRevenueLastHour(revenueRes.data.revenueLastHour);
+      setRevenueTimeline(timelineRes.data);
+      setConversionRate(conversionRes.data.conversionRate);
+      setTopProducts(productsRes.data);
+      setLastUpdated(new Date());
 
     } catch (error) {
       console.error("Failed to load metrics:", error);
@@ -169,7 +182,7 @@ setLastUpdated(new Date());
     } finally {
       setLoading(false);
     }
-  }, [appliedStartDate, appliedEndDate]);
+ }, [appliedStartDate, appliedEndDate, sessionStart]);
 
   // Load metrics when dashboard opens or date filter changes
   useEffect(() => {
@@ -206,6 +219,23 @@ setLastUpdated(new Date());
     setAppliedEndDate("");
   };
 
+  // Reset all dashboard selections
+const handleResetDashboard = () => {
+  setStartDate("");
+  setEndDate("");
+  setAppliedStartDate("");
+  setAppliedEndDate("");
+  setAutoRefresh(false);
+
+  const newSession = Date.now();
+
+  sessionStorage.setItem(
+    "analyticsSessionStart",
+    String(newSession)
+  );
+
+  setSessionStart(newSession);
+};
   // Prepare event chart data
   const eventChartData = useMemo(() => {
     if (!eventsByType) return [];
@@ -321,23 +351,32 @@ setLastUpdated(new Date());
           {loading ? "Refreshing..." : "↻ Refresh Dashboard"}
         </button>
 
-<button
-  className="primary-button"
-  onClick={() =>
-    exportDashboardCSV({
-      summary,
-      eventsByType,
-      revenueLastHour,
-      conversionRate,
-      revenueTimeline,
-      topProducts
-    })
-  }
-  disabled={!summary || loading}
->
-  ↓ Export CSV
-</button>
+        {/* RESET DASHBOARD BUTTON */}
+        <button
+          className="secondary-button"
+          onClick={handleResetDashboard}
+          disabled={loading}
+        >
+          ↺ Reset Dashboard
+        </button>
 
+        {/* EXPORT CSV BUTTON */}
+        <button
+          className="primary-button"
+          onClick={() =>
+            exportDashboardCSV({
+              summary,
+              eventsByType,
+              revenueLastHour,
+              conversionRate,
+              revenueTimeline,
+              topProducts
+            })
+          }
+          disabled={!summary || loading}
+        >
+          ↓ Export CSV
+        </button>
 
         <label className="auto-refresh-control">
           <input
@@ -442,20 +481,20 @@ setLastUpdated(new Date());
               </div>
             </div>
 
-<div className="metric-card metric-blue">
-  <div className="metric-top">
-    <span className="metric-icon">📈</span>
-    <span className="metric-label">Conversion Rate</span>
-  </div>
+            <div className="metric-card metric-blue">
+              <div className="metric-top">
+                <span className="metric-icon">📈</span>
+                <span className="metric-label">Conversion Rate</span>
+              </div>
 
-  <div className="metric-value">
-    {Number(conversionRate).toFixed(2)}%
-  </div>
+              <div className="metric-value">
+                {Number(conversionRate).toFixed(2)}%
+              </div>
 
-  <div className="metric-description">
-    Purchases compared to product views
-  </div>
-</div>
+              <div className="metric-description">
+                Purchases compared to product views
+              </div>
+            </div>
 
           </div>
         </section>
@@ -620,62 +659,62 @@ setLastUpdated(new Date());
         )}
       </section>
 
-{/* TOP PERFORMING PRODUCTS */}
-<section className="chart-section">
-  <div className="chart-heading">
-    <div>
-      <span className="dashboard-eyebrow">PRODUCT PERFORMANCE</span>
-      <h3>Top Performing Products</h3>
-      <p>Products ranked by total purchase revenue.</p>
-    </div>
+      {/* TOP PERFORMING PRODUCTS */}
+      <section className="chart-section">
+        <div className="chart-heading">
+          <div>
+            <span className="dashboard-eyebrow">PRODUCT PERFORMANCE</span>
+            <h3>Top Performing Products</h3>
+            <p>Products ranked by total purchase revenue.</p>
+          </div>
 
-    <span className="chart-tag">TOP 10 PRODUCTS</span>
-  </div>
+          <span className="chart-tag">TOP 10 PRODUCTS</span>
+        </div>
 
-  {topProducts.length === 0 ? (
-    <div className="empty-state">
-      <span>🛍️</span>
-      <h4>No purchase data available</h4>
-      <p>Product rankings will appear after purchases.</p>
-    </div>
-  ) : (
-    <div style={{ overflowX: "auto" }}>
-      <table style={{
-        width: "100%",
-        borderCollapse: "collapse",
-        textAlign: "left"
-      }}>
-        <thead>
-          <tr>
-            <th style={{ padding: "14px" }}>Rank</th>
-            <th style={{ padding: "14px" }}>Product ID</th>
-            <th style={{ padding: "14px" }}>Total Purchases</th>
-            <th style={{ padding: "14px" }}>Total Revenue</th>
-          </tr>
-        </thead>
+        {topProducts.length === 0 ? (
+          <div className="empty-state">
+            <span>🛍️</span>
+            <h4>No purchase data available</h4>
+            <p>Product rankings will appear after purchases.</p>
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              textAlign: "left"
+            }}>
+              <thead>
+                <tr>
+                  <th style={{ padding: "14px" }}>Rank</th>
+                  <th style={{ padding: "14px" }}>Product ID</th>
+                  <th style={{ padding: "14px" }}>Total Purchases</th>
+                  <th style={{ padding: "14px" }}>Total Revenue</th>
+                </tr>
+              </thead>
 
-        <tbody>
-          {topProducts.map((product, index) => (
-            <tr key={product.productId}>
-              <td style={{ padding: "14px" }}>
-                #{index + 1}
-              </td>
-              <td style={{ padding: "14px" }}>
-                {product.productId}
-              </td>
-              <td style={{ padding: "14px" }}>
-                {product.totalPurchases}
-              </td>
-              <td style={{ padding: "14px", fontWeight: "600" }}>
-                {formatCurrency(product.totalRevenue)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )}
-</section>
+              <tbody>
+                {topProducts.map((product, index) => (
+                  <tr key={product.productId}>
+                    <td style={{ padding: "14px" }}>
+                      #{index + 1}
+                    </td>
+                    <td style={{ padding: "14px" }}>
+                      {product.productId}
+                    </td>
+                    <td style={{ padding: "14px" }}>
+                      {product.totalPurchases}
+                    </td>
+                    <td style={{ padding: "14px", fontWeight: "600" }}>
+                      {formatCurrency(product.totalRevenue)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <div className="dashboard-footer">
         Real-Time E-Commerce Analytics Platform

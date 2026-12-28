@@ -19,14 +19,27 @@ def get_db():
         db.close()
 
 
-# Apply optional date filters
-def apply_date_filter(query, start_date=None, end_date=None):
+# Apply dashboard session and optional date filters
+def apply_date_filter(
+    query,
+    start_date=None,
+    end_date=None,
+    session_start=None
+):
+    # Only include events created during this dashboard session
+    if session_start is not None:
+        query = query.filter(
+            EventRecord.timestamp >= session_start
+        )
 
     try:
         if start_date:
             start_timestamp = int(
-                datetime.strptime(start_date, "%Y-%m-%d").timestamp() * 1000
+                datetime.strptime(
+                    start_date, "%Y-%m-%d"
+                ).timestamp() * 1000
             )
+
             query = query.filter(
                 EventRecord.timestamp >= start_timestamp
             )
@@ -38,6 +51,7 @@ def apply_date_filter(query, start_date=None, end_date=None):
                     + timedelta(days=1)
                 ).timestamp() * 1000
             )
+
             query = query.filter(
                 EventRecord.timestamp < end_timestamp
             )
@@ -56,13 +70,14 @@ def apply_date_filter(query, start_date=None, end_date=None):
 def get_summary(
     start_date: str = None,
     end_date: str = None,
+    session_start: int = None,
     db: Session = Depends(get_db)
 ):
-
     query = apply_date_filter(
         db.query(EventRecord),
         start_date,
-        end_date
+        end_date,
+        session_start
     )
 
     total_events = query.count()
@@ -91,35 +106,45 @@ def get_summary(
 
 # 2. Last hour revenue API
 @router.get("/api/metrics/revenue/last-hour")
-def get_last_hour_revenue(db: Session = Depends(get_db)):
-
+def get_last_hour_revenue(
+    session_start: int = None,
+    db: Session = Depends(get_db)
+):
     current_time = int(time.time() * 1000)
     one_hour_ago = current_time - (60 * 60 * 1000)
 
-    revenue = db.query(
+    query = db.query(
         func.sum(EventRecord.price)
     ).filter(
         EventRecord.event_type == "PURCHASE",
         EventRecord.timestamp >= one_hour_ago
-    ).scalar() or 0
+    )
+
+    if session_start is not None:
+        query = query.filter(
+            EventRecord.timestamp >= session_start
+        )
+
+    revenue = query.scalar() or 0
 
     return {
         "revenueLastHour": float(revenue)
     }
 
 
-# 3. Date-filtered events by type API
+# 3. Events by type API
 @router.get("/api/metrics/events-by-type")
 def get_events_by_type(
     start_date: str = None,
     end_date: str = None,
+    session_start: int = None,
     db: Session = Depends(get_db)
 ):
-
     query = apply_date_filter(
         db.query(EventRecord),
         start_date,
-        end_date
+        end_date,
+        session_start
     )
 
     event_counts = query.with_entities(
@@ -135,17 +160,16 @@ def get_events_by_type(
     }
 
 
-# 4. Date-filtered revenue timeline API
-
-# 4. Date-aware Revenue Timeline API
+# 4. Revenue timeline API
 @router.get("/api/metrics/revenue/timeline")
 def get_revenue_timeline(
     start_date: str = None,
     end_date: str = None,
+    session_start: int = None,
     db: Session = Depends(get_db)
 ):
 
-    # If no date filter is selected, show the last hour
+    # No date filter: show the last hour
     if not start_date and not end_date:
 
         current_time = int(time.time() * 1000)
@@ -159,13 +183,20 @@ def get_revenue_timeline(
             start_time = one_hour_ago + (i * five_minutes)
             end_time = start_time + five_minutes
 
-            revenue = db.query(
+            query = db.query(
                 func.sum(EventRecord.price)
             ).filter(
                 EventRecord.event_type == "PURCHASE",
                 EventRecord.timestamp >= start_time,
                 EventRecord.timestamp < end_time
-            ).scalar() or 0
+            )
+
+            if session_start is not None:
+                query = query.filter(
+                    EventRecord.timestamp >= session_start
+                )
+
+            revenue = query.scalar() or 0
 
             interval_time = datetime.fromtimestamp(
                 start_time / 1000
@@ -178,7 +209,7 @@ def get_revenue_timeline(
 
         return timeline
 
-    # If date filters are selected, show daily revenue
+    # Date-filtered daily revenue
     query = db.query(EventRecord).filter(
         EventRecord.event_type == "PURCHASE"
     )
@@ -186,12 +217,12 @@ def get_revenue_timeline(
     query = apply_date_filter(
         query,
         start_date,
-        end_date
+        end_date,
+        session_start
     )
 
     purchases = query.all()
 
-    # Determine the date range
     if start_date:
         first_date = datetime.strptime(
             start_date, "%Y-%m-%d"
@@ -210,7 +241,6 @@ def get_revenue_timeline(
     else:
         last_date = datetime.now().date()
 
-    # Group purchase revenue by day
     daily_revenue = {}
 
     for purchase in purchases:
@@ -239,18 +269,20 @@ def get_revenue_timeline(
 
     return timeline
 
-# 5. Conversion Rate API
+
+# 5. Conversion rate API
 @router.get("/api/metrics/conversion-rate")
 def get_conversion_rate(
     start_date: str = None,
     end_date: str = None,
+    session_start: int = None,
     db: Session = Depends(get_db)
 ):
-
     query = apply_date_filter(
         db.query(EventRecord),
         start_date,
-        end_date
+        end_date,
+        session_start
     )
 
     total_views = query.filter(
@@ -273,18 +305,20 @@ def get_conversion_rate(
         "conversionRate": round(conversion_rate, 2)
     }
 
-# 6. Top Performing Products API
+
+# 6. Top performing products API
 @router.get("/api/metrics/top-products")
 def get_top_products(
     start_date: str = None,
     end_date: str = None,
+    session_start: int = None,
     db: Session = Depends(get_db)
 ):
-
     query = apply_date_filter(
         db.query(EventRecord),
         start_date,
-        end_date
+        end_date,
+        session_start
     )
 
     products = query.filter(
@@ -307,4 +341,3 @@ def get_top_products(
         }
         for product_id, total_purchases, total_revenue in products
     ]
-
