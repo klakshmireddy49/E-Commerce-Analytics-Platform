@@ -6,7 +6,27 @@ A real-time e-commerce analytics platform built using Python FastAPI, React, Apa
 
 This project tracks user activities on an e-commerce platform and processes events in real time to generate useful business analytics.
 
-The original Java backend has been replaced with Python FastAPI while retaining the React frontend.
+The backend is developed using Python FastAPI, with the React frontend.
+
+## Project Architecture
+
+```mermaid
+flowchart TD
+    A[React Frontend]
+    B[Python FastAPI Backend]
+    C[Kafka Producer]
+    D[Kafka Topic: user-events]
+    E[Python Kafka Consumer]
+    F[(MySQL Database)]
+
+    A -->|REST API Requests| B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    B <-->|Analytics and CRUD Operations| F
+```
+
 
 ## Technologies Used
 
